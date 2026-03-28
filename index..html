@@ -1,0 +1,194 @@
+import itertools
+
+class Parser:
+    def __init__(self, formula):
+        self.formula = formula.replace(' ', '')
+        self.pos = 0
+
+    def parse(self):
+        return self.expression()
+
+    def expression(self):
+        left = self.term()
+        while self.current() == '↔':
+            self.advance()
+            right = self.term()
+            left = ('bicond', left, right)
+        return left
+
+    def term(self):
+        left = self.factor()
+        while self.current() == '→':
+            self.advance()
+            right = self.factor()
+            left = ('impl', left, right)
+        return left
+
+    def factor(self):
+        left = self.sum()
+        while self.current() == '∨':
+            self.advance()
+            right = self.sum()
+            left = ('or', left, right)
+        return left
+
+    def sum(self):
+        left = self.product()
+        while self.current() == '∧':
+            self.advance()
+            right = self.product()
+            left = ('and', left, right)
+        return left
+
+    def product(self):
+        neg = 0
+        while self.current() == '¬':
+            neg += 1
+            self.advance()
+        atom = self.atom()
+        if neg % 2 == 1:
+            atom = ('not', atom)
+        return atom
+
+    def atom(self):
+        if self.current() == '(':
+            self.advance()
+            expr = self.expression()
+            if self.current() == ')':
+                self.advance()
+                return expr
+            else:
+                raise ValueError("Faltando )")
+        elif self.current() and self.current().islower():
+            var = self.current()
+            self.advance()
+            return var
+        else:
+            raise ValueError("Token inválido")
+
+    def current(self):
+        if self.pos < len(self.formula):
+            return self.formula[self.pos]
+        return None
+
+    def advance(self):
+        self.pos += 1
+
+def get_vars(tree):
+    if isinstance(tree, str):
+        return {tree}
+    if tree[0] == 'not':
+        return get_vars(tree[1])
+    else:
+        return get_vars(tree[1]) | get_vars(tree[2])
+
+def evaluate(tree, values):
+    if isinstance(tree, str):
+        return values[tree]
+    op = tree[0]
+    if op == 'not':
+        return not evaluate(tree[1], values)
+    elif op == 'and':
+        return evaluate(tree[1], values) and evaluate(tree[2], values)
+    elif op == 'or':
+        return evaluate(tree[1], values) or evaluate(tree[2], values)
+    elif op == 'impl':
+        return not evaluate(tree[1], values) or evaluate(tree[2], values)
+    elif op == 'bicond':
+        a = evaluate(tree[1], values)
+        b = evaluate(tree[2], values)
+        return (a and b) or (not a and not b)
+
+def truth_table(formula_str):
+    try:
+        parser = Parser(formula_str)
+        tree = parser.parse()
+        vars = sorted(list(get_vars(tree)))
+        header = ' | '.join(vars + [formula_str])
+        print(header)
+        print('-' * len(header))
+        for combo in itertools.product([False, True], repeat=len(vars)):
+            values = dict(zip(vars, combo))
+            result = evaluate(tree, values)
+            row = ' | '.join(str(values[v]).lower() for v in vars) + ' | ' + str(result).lower()
+            print(row)
+    except Exception as e:
+        print(f"Erro na fórmula: {e}")
+
+def classify_formula(formula_str):
+    try:
+        parser = Parser(formula_str)
+        tree = parser.parse()
+        vars = list(get_vars(tree))
+        all_true = True
+        all_false = True
+        for combo in itertools.product([False, True], repeat=len(vars)):
+            values = dict(zip(vars, combo))
+            result = evaluate(tree, values)
+            if not result:
+                all_true = False
+            if result:
+                all_false = False
+        if all_true:
+            return "tautologia"
+        elif all_false:
+            return "contradição"
+        else:
+            return "contingência"
+    except Exception as e:
+        return f"Erro: {e}"
+
+def is_valid_argument(premises, conclusion):
+    try:
+        all_formulas = premises + [conclusion]
+        trees = []
+        all_vars = set()
+        for f in all_formulas:
+            parser = Parser(f)
+            tree = parser.parse()
+            trees.append(tree)
+            all_vars |= get_vars(tree)
+        vars = sorted(list(all_vars))
+        valid = True
+        for combo in itertools.product([False, True], repeat=len(vars)):
+            values = dict(zip(vars, combo))
+            prem_true = all(evaluate(t, values) for t in trees[:-1])
+            conc_true = evaluate(trees[-1], values)
+            if prem_true and not conc_true:
+                valid = False
+                break
+        return valid
+    except Exception as e:
+        return f"Erro: {e}"
+
+def main():
+    while True:
+        print("\nMenu:")
+        print("1. Gerar tabela-verdade")
+        print("2. Classificar fórmula")
+        print("3. Verificar validade de argumento")
+        print("4. Sair")
+        choice = input("Escolha uma opção: ")
+        if choice == '1':
+            formula = input("Digite a fórmula (ex: p → q): ")
+            truth_table(formula)
+        elif choice == '2':
+            formula = input("Digite a fórmula: ")
+            result = classify_formula(formula)
+            print(f"A fórmula é uma {result}")
+        elif choice == '3':
+            prem_str = input("Digite as premissas separadas por vírgula (ex: p → q, p): ")
+            premises = [p.strip() for p in prem_str.split(',')]
+            conclusion = input("Digite a conclusão: ")
+            valid = is_valid_argument(premises, conclusion)
+            if isinstance(valid, bool):
+                print("O argumento é válido" if valid else "O argumento não é válido")
+            else:
+                print(valid)
+        elif choice == '4':
+            break
+        else:
+            print("Opção inválida")
+
+if __name__ == "__main__":
+    main()
